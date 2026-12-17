@@ -1,0 +1,18 @@
+# Local skills CLI state
+.agents/
+skills-lock.json
+
+# Local tooling
+node_modules/
+.npm-cache*/
+npm-debug.log*
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

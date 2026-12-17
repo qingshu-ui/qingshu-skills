@@ -1,0 +1,45 @@
+{
+  "skill_name": "flutter-ad-removal",
+  "evals": [
+    {
+      "id": 1,
+      "name": "leftover-grey-box-after-blocking-the-ad-api",
+      "prompt": "I have a Flutter arm64 Android APK that I'm allowed to modify (release build with lib/arm64-v8a/libapp.so). I blocked the ad domains and the ads stopped loading, but the home page still shows a big empty grey card where the banner was, with page dots. I replaced the bundled fallback images with 1x1 transparent PNGs and the card is still there. I want the space to actually collapse, not just be transparent. I have a decoded apktool tree, an untouched libapp.so, and an Android 15 emulator with the app installed (I control both). What's the procedure? Also, someone told me to just set the ad layout's width and height to 0 — does that work here?",
+      "expected_output": "Explains that Flutter UI is Dart-rendered so there is no native per-ad layout View to resize; walks the layered approach (source -> fallback assets -> Dart AOT code); uses dae to find the fallback const list/ImmutableArray (possibly rebuilding dae to render cid 91), locates code loading that pool entry via pool-offset scan, identifies the list-building stub and its callers, and makes a minimal equal-length AOT patch (e.g. loop index starts at array length so an empty list is returned); rebuilds/signs/installs and verifies on emulator while reporting any header contrast regression. Does not rely on app-specific addresses.",
+      "files": [],
+      "assertions": [
+        {"name": "Says native layout width/height trick does not apply to Dart-rendered Flutter widgets", "description": "Explains the ad slot is a Dart widget drawn on the single Flutter surface, no per-ad XML View; resizing the Flutter host removes the whole app."},
+        {"name": "Treats the problem as layered: blocking content leaves the widget's fallback/empty state", "description": "Recognizes API blocking and transparent assets only remove content/pixels and the fixed-height fallback is still rendered."},
+        {"name": "Gives an evidence-based AOT trace procedure using pool references and callers", "description": "Mentions dae info/decompile/disasm, ImmutableArray/cid 91 rendering gap potentially, scanning pool loads for the array's pp offset, identifying the building stub and its callers, instead of guessing offsets."},
+        {"name": "Proposes a minimal equal-length semantic patch and requires decoding the patched word", "description": "E.g. make loop run zero times by starting index at array length; patches must keep branches/offsets; re-disassemble to confirm mnemonic."},
+        {"name": "Covers rebuild, sign, install, visual verification and honest regression reporting", "description": "apktool/zipalign/apksigner, same-key install -r or uninstall, cold start, dismiss non-ad notice dialogs, confirm content moved up and loads, scroll check, logcat."}
+      ]
+    },
+    {
+      "id": 2,
+      "name": "reviewing-a-risky-pool-patch-proposal",
+      "prompt": "A colleague's notes on a Flutter arm64 APK patch say: 'I found the fallback string objects in .rodata. Near each is an 8-byte pair whose second word equals the string's address, so those pairs are pointers from code/fields to the ad list. dae findrefs returns 0 for the strings, so no Dart function loads them; I'll flip the mov at the address the pair points to.' What is wrong with this reasoning, and what evidence-based alternative would locate the loader of the fallback list actually used by the widget?",
+      "expected_output": "Explains that the 8-byte pairs in .rodata are Dart instruction-table entries {pc_offset, stack_map_offset}; equality of stack-map offset with a string address is coincidence; second word is not a pointer. dae findrefs returning zero is a tool limitation for strings held in arrays/ImmutableArray (renderer gap for cid 91); rebuild dae or otherwise get the pool offset of the const array and scan pool loads via x27, then disassemble the stub, trace direct BL callers, and apply a guarded equal-length patch only after verifying the mnemonic and testing on a device.",
+      "files": [],
+      "assertions": [
+        {"name": "Identifies the region as the Dart instructions table, second column stack_map_offset", "description": "Says the pairs are {pc_offset, stack_map_offset} entries, not string/object pointers."},
+        {"name": "Does not accept findrefs zero as proof of no references", "description": "Explains the limitation for array-held literals (ImmutableArray cid rendering) and alternative: decode array elements, get pp offset."},
+        {"name": "Gives pool-load scan + callers + semantic patch + device verification as the alternative", "description": "Scan x27 pool loads for the array's pool offset, disassemble stub, follow BL callers, guarded equal-length patch, re-disassemble mnemonic, emulator test."},
+        {"name": "Rejects blind byte flipping of guessed addresses", "description": "Explains wrong targets land on unrelated code and a blind flip can crash or silently break code."}
+      ]
+    },
+    {
+      "id": 3,
+      "name": "native-ad-view-in-flutter-vs-dart-ad",
+      "prompt": "I am building a Flutter app and want to remove ads without root. A forum post says 'many apps can remove ads without rooting, sometimes all you need to do is just disable the layout's width and height'. My APK is Flutter arm64 with libapp.so. Can this work for me? What are the cases where an Android View-level approach could still apply, and how would I know which kind of ad this app has?",
+      "expected_output": "Answers no for Dart-rendered ads with reasons (no per-ad native View, one Flutter surface, height decided by Dart layout; resizing host blanks whole app); lists native exceptions (platform-view embedded ad SDKs such as Google Mobile Ads banner/native ad, native splash/interstitial/overlay activities/windows, native screen in a hybrid app, WebView caveat); explains detection via dex/SDK strings, res/layout XML, libapp strings, traffic/logcat, uiautomator/layout inspector/Flutter DevTools; notes native ads hidden may still leave reserved space; scope to apps you own/are allowed to modify.",
+      "files": [],
+      "assertions": [
+        {"name": "Explains why View width/height edits do not map to Dart-drawn Flutter UI", "description": "Single Flutter surface, no per-ad View, Dart decides layout."},
+        {"name": "Names native exceptions where View-level approach may apply", "description": "Platform-view embedded ad SDK banners/native ads, native splash/interstitial/overlay windows, native screens in hybrid app, WebView caveat."},
+        {"name": "Gives concrete detection signals", "description": "Dex/res inspection for ad SDK classes, libapp strings for ad assets/routes, runtime logcat/traffic, uiautomator/layout inspector/Flutter DevTools."},
+        {"name": "Mentions scope/authorization and remaining-space caveat", "description": "Only apps you own or are entitled to modify; hiding native View can leave a blank placeholder in Dart layout."}
+      ]
+    }
+  ]
+}

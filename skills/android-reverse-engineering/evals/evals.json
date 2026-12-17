@@ -1,0 +1,121 @@
+{
+  "skill_name": "android-reverse-engineering",
+  "evals": [
+    {
+      "id": 1,
+      "name": "apk-triage-flutter-abis",
+      "prompt": "I've got an APK here that a colleague pulled from a device — it's at ./sample-app.apk. Before I go anywhere near an emulator I want to know what I'm dealing with: what framework it's built with, whether it'll even install on my x86_64 emulator, and if the app logic is in the dex or somewhere else. Give me the concrete commands you'd run and tell me what you find.",
+      "expected_output": "Identifies framework via lib/ inspection (Flutter/React Native/Unity/plain), states the ABI finding and install implications, points at the right analysis tool for that framework, and gives runnable commands.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "Identifies Flutter from libapp.so/libflutter.so",
+          "description": "Recognises that libflutter.so + libapp.so means Flutter, rather than concluding it is a normal Java/Kotlin app."
+        },
+        {
+          "name": "States logic is not in dex for Flutter",
+          "description": "Explicitly says the business logic lives in the Dart AOT snapshot (libapp.so) and that classes.dex is only a shell, so jadx will not reveal the app logic."
+        },
+        {
+          "name": "Explains ABI install failure on x86_64",
+          "description": "Connects arm64-only lib/ directories to INSTALL_FAILED_NO_MATCHING_ABIS on an x86_64 emulator, and mentions checking ro.product.cpu.abilist or ARM translation rather than suggesting a workaround that ignores the native libs."
+        },
+        {
+          "name": "Gives a runnable triage command",
+          "description": "Provides at least one concrete command that inspects the APK without installing it (e.g. aapt2 dump badging, or unzip -l / zipfile listing of lib/)."
+        },
+        {
+          "name": "Recommends extracting with a case-collision-safe method",
+          "description": "Mentions that plain unzip/Expand-Archive fails on Android APKs due to res/ case collisions and suggests a Python zipfile approach or equivalent."
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "decrypt-envelope-from-capture",
+      "prompt": "I captured one request and one response from an Android app I'm analysing. A synthetic example of the request's envelope is headers `key: r32xuChFEGJoPdHV+lN11fPWlumqYroaiX7na3lEt7eCvt0POQihHE00RWhk8TuyvaF+/t+YmJQf+eMR3pcxjW0GP4nOdokikJf0lArXn6zupRvQQ+o04lqZLZObHcrGmzm14BQnNFXg7+bLPcVpFJNOGyja4U7cHqHBf4r/fnI=` and `value: <hex ciphertext>` (352 hex chars for a similar payload), and the body was `{\"params\":\"...\"}`. The response body was also hex in quotes, with its own `key` header. There's also a `sign` param on some calls. How do I work out what's going on and write a client that talks to this API?",
+      "expected_output": "Recognises RSA-wrapped AES key transport rather than treating it as raw bytes, decodes the key header length correctly, identifies the response key header as a signature to verify with the public key, tests the sign param as unsalted md5, and warns about the padding/serialization traps.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "Identifies key header as RSA-wrapped AES material",
+          "description": "Recognises the 172-char base64 key header as a 128-byte RSA-1024 block carrying per-request AES key/iv, rather than treating it as an opaque token or a raw AES key."
+        },
+        {
+          "name": "Checks whether decoded key material is ASCII JSON",
+          "description": "Suggests decoding the RSA block and inspecting it, noting that the plaintext is likely {\"key\":...,\"iv\":...} ASCII rather than raw 16+16 bytes. Raw-byte assumption should be flagged as a common mistake."
+        },
+        {
+          "name": "Identifies response key header as a signature verified with the public key",
+          "description": "Explains that the response key header has no private key available to the client, so it must be an RSA private-key operation verified/decrypted with the server public key, rather than something the client decrypts with a secret."
+        },
+        {
+          "name": "Tests sign as unsalted MD5 of sorted k=v",
+          "description": "Proposes the specific cheap hypothesis md5('&'.join(sorted k=v)) with no secret, and says to verify it against the capture before trying salts."
+        },
+        {
+          "name": "Warns about padding or compact-JSON length traps",
+          "description": "Mentions at least one of: double-padding adding a whole extra AES block, or non-compact JSON separators changing payload length; ideally tying it to comparing the value length against the capture's 352 hex chars."
+        },
+        {
+          "name": "Handles plaintext and empty responses",
+          "description": "Notes that not every response carries a key header (some are plaintext JSON) and/or that an empty body with a key header is a rejected request rather than something to decrypt."
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "hls-media-looks-dead",
+      "prompt": "I'm pulling the video out of an app so I can watch it offline. The API detail response gives me `mp4: https://down.example-cdn.com/20191101/xvkfcWLEe.mp4` but when I fetch it I get a 302 to a totally different host and then about 27KB of what looks like javascript. The app itself plays this video fine though. I also got an `m3u8` URL from a different endpoint. What's going on and how do I actually get the file?",
+      "expected_output": "Diagnoses the parked domain from the symptoms, explains that the app uses the HLS source not the mp4, describes AES-128 HLS fetching, and specifies TS->MP4 lossless remux plus verification steps.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "Diagnoses the mp4 host as parked/retired",
+          "description": "Explains the 302 to a different host plus ~27KB of HTML/JS as a parked domain serving an ad or consent page, and that the mp4 URL is dead."
+        },
+        {
+          "name": "Explains why the app still plays it",
+          "description": "States that the app is using the m3u8 (HLS) source rather than the mp4 field, i.e. that a dead field in one response does not mean the content is unavailable."
+        },
+        {
+          "name": "Describes AES-128 HLS key/segment handling",
+          "description": "Covers fetching the EXT-X-KEY key, AES-128-CBC decrypting each segment, and concatenating in playlist order."
+        },
+        {
+          "name": "Specifies lossless TS to MP4 remux",
+          "description": "Gives the ffmpeg -c copy remux (ideally with aac_adtstoasc and +faststart) and makes clear this avoids re-encoding."
+        },
+        {
+          "name": "Includes a verification step",
+          "description": "Says to verify the result rather than trusting a non-zero byte count — e.g. TS sync byte check, ffprobe duration vs the API-reported duration, or a decode test."
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "adb-push-cjk-and-media",
+      "prompt": "I downloaded some audio as 示例项目会议录音.mp3 on my Windows machine and need it in /sdcard/Music/MeetingNotes/ on my phone. Last time I did `adb push` it said success but the file wasn't there, or the name was mangled. Also once I get it there, my music player doesn't see the file at all. How do I get this right?",
+      "expected_output": "Explains the adb CJK filename truncation with the ASCII-name-then-rename-on-device workaround, and covers MediaStore registration so the player indexes the file.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "Identifies adb CJK filename truncation",
+          "description": "Explains that adb push mangles/truncates non-ASCII filenames (often mid-codepoint) while still reporting success, rather than blaming permissions or the path syntax."
+        },
+        {
+          "name": "Prescribes ASCII push then rename on-device",
+          "description": "Gives the concrete workaround: push under an ASCII name then rename on the device via a shell mv, so the device writes the CJK bytes."
+        },
+        {
+          "name": "Covers MediaStore registration",
+          "description": "Explains that copying a file does not make the gallery/music app see it, gives a working MediaStore scan command (e.g. content call --method scan_volume), and verifies the index rather than relying on the deprecated MEDIA_SCANNER_SCAN_FILE broadcast."
+        },
+        {
+          "name": "Includes verification of the transferred file",
+          "description": "Recommends verifying the file actually landed and is intact — at minimum an ls of the directory, ideally a size or md5 comparison."
+        }
+      ]
+    }
+  ]
+}
